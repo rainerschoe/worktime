@@ -3,6 +3,9 @@ use clap::Parser;
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 pub struct Args {
+    /// Show today's sessions and work totals for the current day, week and month
+    #[clap(long, action, conflicts_with_all = ["overtime", "daysums", "test_idle_popup"])]
+    pub summary: bool,
     /// Show accumulated overtime
     #[clap(long, short, action)]
     pub overtime: bool,

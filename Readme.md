@@ -36,21 +36,18 @@ Will lead to the following classification (timeout_minutes=10):
 ### User interface
 
 #### Reading worktime:
-The data storage is kept in memory and provides filtering/formatting functions.
+Run `worktime --summary` to show today's saved sessions and pauses, then exit
+without starting the monitor. Day, week and month totals start at local
+midnight today, on Monday and on the first of the month, respectively.
+Each total includes only work up to the current time.
 
-Currently the only implemented output is to print a summary of the current day:
-
-Example user output:
 ```
- Start: 2023-01-23 08:39:43 End: 10:52:18 (2h12m35s) "Meetings, Some coding"
-  Pause: 0h20m2s
- Start: 2023-01-23 11:12:21 End: 12:17:40 (1h5m19s) "Read about cool stuff"
-  Pause: 0h36m27s
- Start: 2023-01-23 12:54:08 End: 13:06:24 (0h12m15s) ""
-Current: Day: 3h30m10s, Week: 3h30m10s, Month: 3h30m1
+> worktime --summary
+1h0m0s Worked: 09:00:00 -> 10:00:00
+ 0h15m0s Pause: 10:00:00 -> 10:15:00
+2h0m0s Worked: 10:15:00 -> 12:15:00
+Current: Day: 3h0m0s, Week: 11h0m0s, Month: 52h0m0s
 ```
-
-This is periodically printed to stdout when the tool is running.
 
 I plan to implement a better frontend as soon as I have some more time... I am also happy to accept PRs ;)
 
