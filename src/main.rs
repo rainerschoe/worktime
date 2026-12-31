@@ -31,7 +31,9 @@ fn main() {
 
     let db = DbHandle::open(data_path, special_day_path).unwrap();
 
-    if args.overtime {
+    if args.summary {
+        println!("{}", db.with(|d| d.simple_summary(chrono::Local::now())));
+    } else if args.overtime {
         let overtime_end: chrono::DateTime<chrono::offset::Local> =
             std::time::SystemTime::now().into();
         let overtime = db.with(|d| d.calculate_overtime(

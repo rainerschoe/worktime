@@ -329,40 +329,52 @@ impl Database {
         (local_start, local_end)
     }
 
-    pub fn print_simple_summary(self: &Self) {
-        let now: chrono::DateTime<chrono::offset::Local> = std::time::SystemTime::now().into();
+    pub fn simple_summary(&self, now: chrono::DateTime<Local>) -> String {
+        let day_start = Self::get_day_bounds(now).0;
+        let week_start = Self::get_week_bounds(now).0;
+        let month_start = day_start.with_day(1).unwrap();
 
-        let mut previous_entry: Option<WorktimeEntry> = None;
-        let mut day_sum = chrono::Duration::seconds(0);
-        for entry in self.query(Self::get_day_bounds(now)) {
-            if let Some(previous_entry) = previous_entry {
-                println!(
+        // A session can span either boundary, including the entire period.
+        let sessions_since = |since| {
+            self.rows.iter().filter_map(move |row| {
+                let start = row.start.max(since);
+                let end = row.end.min(now);
+                (start < end).then_some((start, end))
+            })
+        };
+        let total_since = |since| -> chrono::Duration {
+            sessions_since(since).map(|(start, end)| end - start).sum()
+        };
+
+        let mut lines = Vec::new();
+        let mut previous_end: Option<chrono::DateTime<Local>> = None;
+        let mut day_sum = chrono::Duration::zero();
+        for (start, end) in sessions_since(day_start) {
+            if let Some(last) = previous_end {
+                lines.push(format!(
                     " {} Pause: {} -> {}",
-                    format_chrono_duration(&(entry.start - previous_entry.end)),
-                    previous_entry.end.format("%T"),
-                    entry.start.format("%T"),
-                );
+                    format_chrono_duration(&(start - last)),
+                    last.format("%T"),
+                    start.format("%T"),
+                ));
             }
-            println!(
+            lines.push(format!(
                 "{} Worked: {} -> {}",
-                format_chrono_duration(&entry.duration()),
-                entry.start.format("%T"),
-                entry.end.format("%T")
-            );
-            day_sum = day_sum + entry.duration();
-            previous_entry = Some(entry);
+                format_chrono_duration(&(end - start)),
+                start.format("%T"),
+                end.format("%T")
+            ));
+            day_sum += end - start;
+            previous_end = Some(end);
         }
 
-        let mut week_sum = chrono::Duration::seconds(0);
-        for i in self.query(Self::get_week_bounds(now)) {
-            week_sum = week_sum + i.duration();
-        }
-
-        println!(
-            "Current: Day: {}, Week: {}",
+        lines.push(format!(
+            "Current: Day: {}, Week: {}, Month: {}",
             format_chrono_duration(&day_sum),
-            format_chrono_duration(&week_sum),
-        );
+            format_chrono_duration(&total_since(week_start)),
+            format_chrono_duration(&total_since(month_start)),
+        ));
+        lines.join("\n")
     }
 
     pub fn print_filler(start: chrono::DateTime<chrono::offset::Local>, end: chrono::DateTime<chrono::offset::Local>, marker: &str) {
@@ -704,6 +716,62 @@ mod tests {
             end:   end.parse().unwrap(),
             comments: c.to_string(),
         }
+    }
+
+    fn local_entry(start: chrono::DateTime<Local>, end: chrono::DateTime<Local>) -> WorktimeEntry {
+        WorktimeEntry {
+            start,
+            end,
+            comments: String::new(),
+        }
+    }
+
+    #[test]
+    fn summary_clips_sessions_at_the_week_month_and_current_time() {
+        let at = |y, m, d, h| Local.with_ymd_and_hms(y, m, d, h, 0, 0).unwrap();
+        let db = make_db(vec![
+            local_entry(at(2024, 12, 29, 23), at(2024, 12, 30, 1)), // Sunday to Monday
+            local_entry(at(2024, 12, 31, 22), at(2025, 1, 1, 1)),
+            local_entry(at(2025, 1, 2, 9), at(2025, 1, 2, 10)),
+            local_entry(at(2025, 1, 2, 12), at(2025, 1, 2, 14)),
+            local_entry(at(2025, 1, 2, 15), at(2025, 1, 2, 16)),
+        ]);
+
+        assert_eq!(
+            db.simple_summary(at(2025, 1, 2, 13)),
+            concat!(
+                "1h0m0s Worked: 09:00:00 -> 10:00:00\n",
+                " 2h0m0s Pause: 10:00:00 -> 12:00:00\n",
+                "1h0m0s Worked: 12:00:00 -> 13:00:00\n",
+                "Current: Day: 2h0m0s, Week: 6h0m0s, Month: 3h0m0s"
+            )
+        );
+    }
+
+    #[test]
+    fn summary_counts_earlier_weeks_even_without_work_today() {
+        let at = |d, h| Local.with_ymd_and_hms(2025, 1, d, h, 0, 0).unwrap();
+        let db = make_db(vec![
+            local_entry(at(2, 9), at(2, 10)),
+            local_entry(at(12, 23), at(13, 2)),
+        ]);
+
+        assert_eq!(
+            db.simple_summary(at(15, 12)),
+            "Current: Day: 0h0m0s, Week: 2h0m0s, Month: 4h0m0s"
+        );
+    }
+
+    #[test]
+    fn summary_clips_an_ongoing_overnight_session_to_today() {
+        let at = |d, h| Local.with_ymd_and_hms(2025, 1, d, h, 0, 0).unwrap();
+        let db = make_db(vec![local_entry(at(2, 23), at(3, 10))]);
+
+        assert_eq!(
+            db.simple_summary(at(3, 9)),
+            "9h0m0s Worked: 00:00:00 -> 09:00:00\n\
+             Current: Day: 9h0m0s, Week: 10h0m0s, Month: 10h0m0s"
+        );
     }
 
     #[test]
